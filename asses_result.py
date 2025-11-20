@@ -67,27 +67,19 @@ Respond with a JSON object:
 # ------------------------------------------------------------
 # Process 1 item (for parallel execution)
 # ------------------------------------------------------------
-def process_item(i, item):
+def process_item(item):
+    """Process a single 'full location provided' item."""
     classification = item.get("classification", {})
-    category = classification.get("category", "").lower()
+    llm_locations = classification.get("final buggy locations", [])
 
-    if category == "full location provided":
-        llm_locations = classification.get("final buggy locations", [])
-        assessment = assess_location_correctness(
-            item.get("problem_statement", ""),
-            item.get("patch", ""),
-            llm_locations
-        )
-    else:
-        assessment = {
-            "is_correct": None,
-            "confidence": None,
-            "reason": "Not a full location case."
-        }
+    assessment = assess_location_correctness(
+        item.get("problem_statement", ""),
+        item.get("patch", ""),
+        llm_locations
+    )
 
     new_item = item.copy()
     new_item["full_location_assessment"] = assessment
-    new_item["index"] = i  # keep original index
     return new_item
 
 
@@ -104,23 +96,58 @@ def assess_full_locations_parallel(
         items = json.load(f)
 
     total = len(items)
-    print(f"Loaded {total} items.")
+    print(f"Loaded {total} items total.")
 
-    results = [None] * total
+    # Filter only "full location provided" items
+    full_location_items = []
+    for item in items:
+        classification = item.get("classification", {})
+        category = classification.get("category", "").lower()
+        if category == "full location provided":
+            full_location_items.append(item)
+
+    full_count = len(full_location_items)
+    print(f"Found {full_count} 'full location provided' items to assess.")
+    print(f"Skipping {total - full_count} items from other categories.")
+
+    if full_count == 0:
+        print("No 'full location provided' items to assess!")
+        return
+
+    # Process only full location items in parallel
+    results = []
+    completed = 0
 
     with ThreadPoolExecutor(max_workers=num_workers) as executor:
-        futures = [executor.submit(process_item, i, items[i]) for i in range(total)]
+        futures = [executor.submit(process_item, item) for item in full_location_items]
 
         for future in as_completed(futures):
             result = future.result()
-            idx = result["index"]
-            results[idx] = result
-            print(f"[{idx+1}/{total}] Assessed full location")
+            results.append(result)
+            completed += 1
+
+            # Show progress
+            assessment = result.get("full_location_assessment", {})
+            is_correct = assessment.get("is_correct")
+            status = "✓" if is_correct else "✗" if is_correct is False else "?"
+            print(f"[{completed}/{full_count}] {status} {result.get('instance_id', 'unknown')}")
 
     # Save output JSON
     with open(output_json, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=4, ensure_ascii=False)
 
+    # Print summary
+    correct = sum(1 for r in results if r.get("full_location_assessment", {}).get("is_correct") == True)
+    incorrect = sum(1 for r in results if r.get("full_location_assessment", {}).get("is_correct") == False)
+
+    print(f"\n{'='*60}")
+    print(f"ASSESSMENT SUMMARY")
+    print(f"{'='*60}")
+    print(f"Total assessed: {full_count}")
+    print(f"Correct:        {correct} ({correct/full_count*100:.1f}%)")
+    print(f"Incorrect:      {incorrect} ({incorrect/full_count*100:.1f}%)")
+    print(f"Accuracy:       {correct}/{full_count} = {correct/full_count*100:.1f}%")
+    print(f"{'='*60}")
     print(f"\nSaved assessed results → {output_json}")
 
 
