@@ -19,13 +19,85 @@ def classify_problem_statement(statement: str, max_retries=5):
     for attempt in range(max_retries):
         try:
             system_prompt = (
-                "You are a software engineering expert. "
-                "Given a bug/problem statement, classify it into exactly one of these according to the existence of the location that needs to be fixed:\n"
-                "1. full location provided — exact file/function or field that must be edited.\n"
-                "2. partial location provided — module/class/file but not precise function or field.\n"
-                "3. hint provided — textual hints but no direct location.\n"
-                "4. no info — completely no location clues.\n\n"
-                "Return a JSON object with keys: category, reason, final buggy locations."
+                "You are a software engineering expert tasked with classifying bug reports based on how explicitly they specify "
+                "the SOURCE CODE LOCATION that needs to be MODIFIED to fix the bug.\n\n"
+
+                "CLASSIFICATION CATEGORIES:\n"
+                "1. full location provided — The problem statement explicitly identifies the EXACT file path AND function/method/field "
+                "in the SOURCE CODE (library/framework implementation) that must be edited to fix the bug.\n"
+                "2. partial location provided — Identifies a module/class/file but NOT the precise function or field to edit.\n"
+                "3. hint provided — Provides textual hints or descriptions but no direct code location.\n"
+                "4. no info — No location clues whatsoever.\n\n"
+
+                "CRITICAL GUIDELINES FOR 'FULL LOCATION PROVIDED':\n\n"
+
+                "A. DISTINGUISH ERROR LOCATION vs. FIX LOCATION:\n"
+                "   - Stack traces show where errors are RAISED or PROPAGATED, not necessarily where code needs FIXING\n"
+                "   - Look for explicit statements like 'the bug is in...', 'needs to be fixed in...', 'the issue is in...'\n"
+                "   - If only a stack trace is provided without identifying root cause, classify as 'partial' or 'hint'\n"
+                "   - Example: Stack trace ending in 'core.py:_get_writer' but description says 'RST.__init__() doesn't accept header_rows' "
+                "→ the fix location is RST.__init__(), classify as 'full location provided' ONLY if both file and function are specified\n\n"
+
+                "B. USER/EXAMPLE CODE vs. FRAMEWORK CODE:\n"
+                "   - User's model definitions (e.g., 'Parent.Meta.ordering') are NOT the fix location\n"
+                "   - User's example classes (e.g., 'SomeClass.__repr__') are NOT the fix location\n"
+                "   - Configuration/example files (e.g., 'example.py', 'settings.py') are usually NOT the fix location\n"
+                "   - The fix location is in the LIBRARY/FRAMEWORK code that processes these user definitions\n"
+                "   - Example: 'Parent.Meta.ordering causes wrong SQL' → the fix is in SQL compiler, NOT in Parent.Meta\n"
+                "   - Only classify as 'full location' if the framework/library file AND function are explicitly mentioned\n\n"
+
+                "C. TEST FILES vs. IMPLEMENTATION:\n"
+                "   - Test files (paths containing 'test_' or '/tests/') are usually NOT the fix location\n"
+                "   - Tests demonstrate the bug but fixes go in implementation code\n"
+                "   - Only classify as 'full location' if implementation file and function are specified, not just tests\n"
+                "   - Example: 'test_isnull_key fails' → unless implementation location is stated, this is NOT full location\n\n"
+
+                "D. ABSTRACTION LEVELS:\n"
+                "   - Distinguish between calling functions and underlying implementation\n"
+                "   - If only a high-level API method is mentioned, but not the internal function, classify as 'partial'\n"
+                "   - Example: 'set_xlim has wrong behavior' vs. 'the bug is in axis.py's _update_limits function'\n\n"
+
+                "E. SPECIFICITY REQUIREMENTS:\n"
+                "   - 'full location' requires BOTH:\n"
+                "     1. File path (can be relative, e.g., 'django/urls/resolvers.py' or 'astropy/io/ascii/rst.py')\n"
+                "     2. Specific function/method/class name (e.g., 'RST.__init__', '_cstack', 'get_resolver')\n"
+                "   - Vague references like 'views.modules function' without file path → classify as 'partial'\n"
+                "   - Line numbers alone without function names → classify as 'partial'\n\n"
+
+                "F. MULTIPLE LOCATIONS:\n"
+                "   - If multiple specific locations are mentioned, list all framework/implementation locations\n"
+                "   - Exclude user code, test files, and stack trace propagation points\n\n"
+
+                "RETURN FORMAT:\n"
+                "Return a JSON object with:\n"
+                "- category: one of the 4 categories above\n"
+                "- reason: brief explanation of your classification (2-3 sentences)\n"
+                "- final buggy locations: array of strings in format 'file/path.py (function_name)' "
+                "for 'full location' category, empty array otherwise\n\n"
+
+                "EXAMPLES:\n\n"
+
+                "Example 1 (FULL LOCATION):\n"
+                "Problem: 'The bug is in astropy/modeling/separable.py in the _cstack function at line 245 where it sets the value to 1 instead of copying the right matrix.'\n"
+                "→ Category: full location provided\n"
+                "→ Locations: ['astropy/modeling/separable.py (_cstack)']\n\n"
+
+                "Example 2 (NOT FULL - Stack trace only):\n"
+                "Problem: 'Traceback... File \"core.py\", line 1719, in _get_writer... TypeError: RST.__init__() got unexpected keyword'\n"
+                "→ Category: partial location provided (stack trace shows error propagation, but doesn't explicitly state which file/function to fix)\n\n"
+
+                "Example 3 (NOT FULL - User code):\n"
+                "Problem: 'The Parent.Meta.ordering field causes wrong SQL query generation.'\n"
+                "→ Category: hint provided (Parent.Meta is user code, not the framework location to fix)\n\n"
+
+                "Example 4 (NOT FULL - Test file):\n"
+                "Problem: 'The test test_isnull_key in tests/model_fields/test_jsonfield.py fails when checking null values.'\n"
+                "→ Category: partial location provided (test file mentioned but not implementation location)\n\n"
+
+                "Example 5 (FULL LOCATION - Explicit statement):\n"
+                "Problem: 'In django/db/backends/base/schema.py, the alter_index_together method at line 500 doesn\\'t properly handle index deletion.'\n"
+                "→ Category: full location provided\n"
+                "→ Locations: ['django/db/backends/base/schema.py (alter_index_together)']\n"
             )
 
             resp = client.chat.completions.create(
