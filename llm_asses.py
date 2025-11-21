@@ -1,4 +1,5 @@
 
+
 import os
 import json
 import time
@@ -8,7 +9,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 # ------------------------------------------------------------
 # Initialize OpenAI Client
 # ------------------------------------------------------------
-client = OpenAI(api_key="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")
+client = OpenAI(api_key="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")
+
 
 # ------------------------------------------------------------
 # GPT Classification with Retry
@@ -47,10 +49,10 @@ def classify_problem_statement(statement: str, max_retries=5):
                 "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
 
                 "A specific code element is:\n"
-                "  ✓ Function name: '__init__', 'get_order_by', '_cstack'\n"
-                "  ✓ Method with class: 'SQLCompiler.get_order_by()'\n"
+                "  ✓ Function name: '__init__', 'get_max', etc.\n"
+                "  ✓ Method with class: 'Class.method()'\n"
                 "  ✓ Line number: 'line 245', 'line 378'\n"
-                "  ✓ Class name (if it's clear which method): 'RST class'\n\n"
+                "  ✓ Class name (if it's clear which method): 'EClass class'\n\n"
 
                 "NOT specific enough:\n"
                 "  ✗ 'the module'\n"
@@ -83,6 +85,7 @@ def classify_problem_statement(statement: str, max_retries=5):
                 "   → Only count as location if there's ALSO explicit statement like:\n"
                 "      ✓ 'The bug is in handler.py at process_request'\n"
                 "      ✓ 'Fix needed in parser.py __init__ method'\n\n"
+                "      etc.\n\n"
 
                 "2. USER CODE IS NOT THE FRAMEWORK LOCATION:\n"
                 "   ❌ 'UserModel.config.field' (user's model definition)\n"
@@ -106,54 +109,6 @@ def classify_problem_statement(statement: str, max_retries=5):
                 "   → These are PARTIAL at best, often just HINT\n\n"
 
                 "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                "CLASSIFICATION EXAMPLES:\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-
-                "Example 1: FULL LOCATION\n"
-                "─────────────────────────\n"
-                "Problem: 'The bug is in mypackage/utils/validator.py in the validate_input function at line 142 where it fails to check for null values.'\n"
-                "✓ Has file: mypackage/utils/validator.py\n"
-                "✓ Has specific element: validate_input function + line 142\n"
-                "→ Category: full location provided\n"
-                "→ Locations: ['mypackage/utils/validator.py (validate_input)']\n\n"
-
-                "Example 2: PARTIAL LOCATION (file only)\n"
-                "────────────────────────────────────────\n"
-                "Problem: 'The code in mypackage/handlers/request.py incorrectly processes the headers.'\n"
-                "✓ Has file: mypackage/handlers/request.py\n"
-                "✗ No specific function mentioned\n"
-                "→ Category: partial location provided\n\n"
-
-                "Example 3: HINT (no file, just function)\n"
-                "─────────────────────────────────────────\n"
-                "Problem: 'The parse_config function doesn\\'t handle nested dictionaries correctly.'\n"
-                "✗ No .py file path\n"
-                "✓ Has function name as hint\n"
-                "→ Category: hint provided\n\n"
-
-                "Example 4: NO INFO\n"
-                "──────────────────\n"
-                "Problem: 'Getting unexpected None values in the output. This breaks downstream processing.'\n"
-                "✗ No file path\n"
-                "✗ No specific location hints\n"
-                "✓ Only describes symptom\n"
-                "→ Category: no info\n\n"
-
-                "Example 5: STACK TRACE → PARTIAL (not full!)\n"
-                "─────────────────────────────────────────────\n"
-                "Problem: 'Traceback... File \"loader.py\", line 89, in load_data... TypeError: FileHandler.__init__() got unexpected keyword argument'\n"
-                "✗ File paths are from stack trace, not explicit bug location\n"
-                "✓ Mentions FileHandler.__init__() but doesn't specify its file\n"
-                "→ Category: partial location provided (knows FileHandler.__init__ is involved, not the file)\n\n"
-
-                "Example 6: USER CODE → HINT (not location!)\n"
-                "───────────────────────────────────────────\n"
-                "Problem: 'When I set MyModel.config.timeout = 30, the connection hangs instead of timing out.'\n"
-                "✗ MyModel.config.timeout is user code, not framework\n"
-                "✓ Hints at connection handling issue\n"
-                "→ Category: hint provided\n\n"
-
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "OUTPUT FORMAT:\n"
                 "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
 
@@ -166,7 +121,9 @@ def classify_problem_statement(statement: str, max_retries=5):
             )
 
             resp = client.chat.completions.create(
-                model="gpt-4o",
+                model="gpt-4o-2024-05-13",
+                temperature=0,
+                top_p=1,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": f"Problem statement: \"{statement}\""}
