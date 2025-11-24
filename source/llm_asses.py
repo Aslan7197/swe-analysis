@@ -19,48 +19,63 @@ def classify_problem_statement(statement: str, max_retries=5):
     for attempt in range(max_retries):
         try:
             system_prompt = (
-                "You are classifying bug reports by how precisely they identify the FIX LOCATION in source code.\n\n"
+                "Classify bug reports by location specificity. Be EXTREMELY CONSERVATIVE with 'full location provided'.\n\n"
 
-                "FULL LOCATION PROVIDED requires ALL of:\n"
-                "1. Complete .py file path with directory structure (e.g., 'mylib/core/parser.py' NOT just 'parser.py')\n"
-                "2. Specific function/method/class name mentioned IN CONTEXT with the file path\n"
-                "3. File must be framework/library code (NOT user's code, config, tests, or examples)\n"
-                "4. Location must come from problem description (NOT just from stack trace alone)\n\n"
+                "FULL LOCATION requires ALL 4 criteria:\n"
+                "1. Complete file path with directory (e.g., 'mylib/db/models/fields.py' NOT 'fields.py')\n"
+                "2. Specific function/method/class name stated with the file\n"
+                "3. Framework/library code ONLY (see exclusions below)\n"
+                "4. Explicitly stated in problem description (NOT inferred from stack traces)\n\n"
 
-                "STRICT EXCLUSIONS from full location:\n"
-                "• Stack traces ALONE do not qualify (they show error propagation, not root cause)\n"
-                "• User code: settings.py, conf.py, models.py (user's models), example.py, test files\n"
-                "• Incomplete paths: 'parser.py' without directory → PARTIAL not full\n"
-                "• Function without file: 'validate() method' → PARTIAL not full\n"
-                "• Module paths: 'mypackage.db.models' without .py → PARTIAL not full\n\n"
+                "ABSOLUTE EXCLUSIONS (always PARTIAL or HINT, never FULL):\n"
+                "❌ Stack traces - even if they show file+function, they show error propagation not fix location\n"
+                "❌ Paths with /usr/lib/, /home/, /venv/, site-packages/ - these are installation paths not source\n"
+                "❌ User code: settings.py, conf.py, any models.py defining user models, example.py, __repr__ in user classes\n"
+                "❌ Test files: any path with test_, tests/, conftest.py\n"
+                "❌ Generated files: migrations/, __pycache__/\n"
+                "❌ Template files: _templates/, .rst templates\n"
+                "❌ Incomplete paths: just filename without directory\n"
+                "❌ Just class/function name: 'SomeClass.__repr__' without file path\n"
+                "❌ User's proposed fix: when user suggests where to fix, that's their guess not confirmed location\n"
+                "❌ Line numbers alone: 'line 77' without function name context\n\n"
 
-                "KEY PRINCIPLE: When uncertain, choose PARTIAL. Only use FULL when highly confident.\n\n"
+                "If ANY of the above apply, classify as PARTIAL or HINT, NOT full.\n\n"
 
                 "EXAMPLES:\n\n"
 
-                "✓ FULL: 'Bug in mylib/core/parser.py in the parse_value() function'\n"
-                "  → Complete path + function clearly stated\n\n"
+                "✓ FULL: 'The bug is in mylib/core/query/builder.py in the process_order method'\n\n"
 
-                "✗ PARTIAL: 'Traceback shows: File parser.py, line 45, in process...'\n"
-                "  → Stack trace only, no explicit bug statement\n\n"
-
-                "✗ PARTIAL: 'The issue is in parser.py somewhere'\n"
-                "  → No specific function\n\n"
-
-                "✗ PARTIAL: 'The bug is in the validate() method'\n"
-                "  → Function mentioned but no file path\n\n"
+                "✗ PARTIAL: 'Traceback shows error at mylib/utils/validator.py line 142 in validate_input'\n"
+                "  → Stack trace, even with file+line+function\n\n"
 
                 "✗ PARTIAL: 'Error in settings.py line 16'\n"
-                "  → User configuration file, not library code\n\n"
+                "  → User config file\n\n"
 
-                "✗ HINT: 'The validation logic doesn't handle edge cases'\n"
-                "  → Describes area, no specific location\n\n"
+                "✗ PARTIAL: 'MyModel.config.ordering field'\n"
+                "  → User model definition\n\n"
+
+                "✗ PARTIAL: 'The issue is in formatter.py if str_value[0]'\n"
+                "  → Incomplete path (no directory)\n\n"
+
+                "✗ PARTIAL: '/usr/lib/python3/site-packages/mylib/core/handler.py'\n"
+                "  → Installation path not source path\n\n"
+
+                "✗ PARTIAL: 'tests.data_fields.test_validation.TestProcessor.test_null_check'\n"
+                "  → Test file\n\n"
+
+                "✗ PARTIAL: 'CustomClass.__repr__'\n"
+                "  → No file path provided\n\n"
+
+                "✗ HINT: 'The query builder doesn't handle edge cases'\n"
+                "  → Component description only\n\n"
+
+                "When uncertain between FULL and PARTIAL, always choose PARTIAL.\n\n"
 
                 "Return JSON:\n"
                 "{\n"
                 "  \"category\": \"full location provided\" | \"partial location provided\" | \"hint provided\" | \"no info\",\n"
-                "  \"reason\": \"1-2 sentence explanation\",\n"
-                "  \"final buggy locations\": [\"file/path.py (function_name)\"] // Only for full, else []\n"
+                "  \"reason\": \"1 sentence\",\n"
+                "  \"final buggy locations\": [\"path/file.py (function)\"] // Only for full, else []\n"
                 "}\n"
             )
 
