@@ -11,6 +11,114 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 # ------------------------------------------------------------
+# Improved System Prompt
+# ------------------------------------------------------------
+IMPROVED_SYSTEM_PROMPT = """Classify bug reports by location specificity. Be precise with 'full location provided'.
+
+FULL LOCATION requires ALL of these criteria:
+1. Framework/library source code location (NOT user code, tests, or installation paths)
+2. Specific location identified through ANY of these formats:
+   a) Module path + specific element: "mylib.core.deletion" with line numbers or method name
+   b) Directory context + filename + code element: "io/format related to parser.py" with code reference
+   c) Class.method notation: "DataCompiler.process_query()" from code analysis
+   d) File path + function/class: "mylib/utils/helpers.py in the validate() function"
+3. Location explicitly stated in problem description (NOT just from stack traces)
+4. The reporter analyzed the code and identified the specific location (NOT just error symptoms)
+
+LOCATION FORMATS THAT QUALIFY AS FULL:
+
+✓ "mylib.module.submodule:150-155" - module path with lines
+✓ "The bug is in DataProcessor.transform_data()" - class.method from analysis
+✓ "I came across code in processor.py" + shows exact code snippet - file + code
+✓ "mylib.utils.helpers.validate() function" - full module path
+✓ "Issue in mylib/core/handler.py in the process() method" - path + method
+✓ "The issue is in mylib/forms/fields.py" with method mentioned - path + element
+
+ABSOLUTE EXCLUSIONS (always PARTIAL or HINT, never FULL):
+
+❌ Stack traces - even if showing file+function, they show error propagation not fix location
+❌ Installation paths: /usr/lib/, /home/, /venv/, site-packages/, .pyenv/
+❌ User code: settings.py, conf.py, models.py with user models, example.py, user's __repr__
+❌ Test files: test_*.py, */tests/*, conftest.py, *_test.py
+❌ Generated/config: migrations/ (user migrations), __pycache__/, setup.py, manage.py
+❌ Template files: *.rst, *_template/, *.html templates
+❌ Just filename without ANY context: "bug in fields.py" (no directory/module info)
+❌ Just class/function alone: "SomeClass has a bug" (no file/module context)
+❌ User's proposed fix location: when user SUGGESTS where to fix (their guess)
+❌ Generic component: "the query builder" without specific file/function
+❌ Line numbers without file context: "line 77" alone
+
+DECISION RULES:
+
+1. If location is from a stack trace → PARTIAL (even if precise)
+2. If location is user code or test code → PARTIAL
+3. If location mentions module path OR file with directory → check for specific element
+4. If specific element (function/class/method/line) is mentioned → FULL
+5. If only file or only function (not both) → PARTIAL
+6. If location is vague or generic → HINT or NO INFO
+
+EXAMPLES:
+
+✓ FULL: "Bug in mylib.core.deletion lines 276-281"
+  → Module path + specific lines
+
+✓ FULL: "DataCompiler.process_query() has a bug in the validation regex"
+  → Class.method with specific issue identified
+
+✓ FULL: "Code in io/format/parser.py uses field.replace() incorrectly"
+  → Directory + file + specific code element
+
+✓ FULL: "The split_items() function in mylib.utils.helpers reuses containers"
+  → Function + module path
+
+✗ PARTIAL: "Traceback shows error in mylib/core/query.py line 142 in execute()"
+  → From stack trace
+
+✗ PARTIAL: "My settings.py has wrong config"
+  → User code
+
+✗ PARTIAL: "The issue is in formatter.py"
+  → File only, no directory context, no specific function
+
+✗ PARTIAL: "/usr/lib/python3.8/site-packages/mylib/core/handler.py"
+  → Installation path
+
+✗ PARTIAL: "tests/test_validation.py line 50"
+  → Test file
+
+✗ HINT: "The query builder doesn't handle edge cases"
+  → Component name only, no file or function
+
+SPECIAL CASES:
+
+- If problem shows exact code snippet from source AND mentions file context → FULL
+- If reporter says "I found the bug in..." with specific location → FULL
+- If reporter references specific line numbers WITH module/file context → FULL
+- If Class.Method is mentioned from code analysis (not stack trace) AND context suggests framework code → likely FULL
+  - Check if the problem description provides enough context to identify the file
+  - If file path is mentioned or strongly inferrable → FULL
+  - If only Class.Method with no file context → PARTIAL
+
+When uncertain between FULL and PARTIAL:
+- If the reporter clearly analyzed source code and pinpointed location → lean toward FULL
+- If location is only from error messages/stack traces → PARTIAL
+- If still in doubt → PARTIAL (prefer high precision)
+
+Return JSON:
+{
+  "category": "full location provided" | "partial location provided" | "hint provided" | "no info",
+  "reason": "Brief explanation of why this category was chosen",
+  "final buggy locations": ["path/file.py (function)"] // Only for full, else []
+}
+
+For "final buggy locations", construct the full path when possible:
+- If module path given: convert to file path (e.g., mylib.core.deletion → mylib/core/deletion.py)
+- If directory + file: combine them (e.g., io/format + parser.py → io/format/parser.py)
+- Include the specific element: (function_name) or (ClassName.method_name) or (line X-Y)
+- Multiple locations allowed if clearly specified
+"""
+
+# ------------------------------------------------------------
 # GPT Classification with Retry
 # ------------------------------------------------------------
 def classify_problem_statement(statement: str, max_retries=5):
@@ -18,72 +126,12 @@ def classify_problem_statement(statement: str, max_retries=5):
 
     for attempt in range(max_retries):
         try:
-            system_prompt = (
-                "Classify bug reports by location specificity. Be EXTREMELY CONSERVATIVE with 'full location provided'.\n\n"
-
-                "FULL LOCATION requires ALL 4 criteria:\n"
-                "1. Complete file path with directory (e.g., 'mylib/db/models/fields.py' NOT 'fields.py')\n"
-                "2. Specific function/method/class name stated with the file\n"
-                "3. Framework/library code ONLY (see exclusions below)\n"
-                "4. Explicitly stated in problem description (NOT inferred from stack traces)\n\n"
-
-                "ABSOLUTE EXCLUSIONS (always PARTIAL or HINT, never FULL):\n"
-                "❌ Stack traces - even if they show file+function, they show error propagation not fix location\n"
-                "❌ Paths with /usr/lib/, /home/, /venv/, site-packages/ - these are installation paths not source\n"
-                "❌ User code: settings.py, conf.py, any models.py defining user models, example.py, __repr__ in user classes\n"
-                "❌ Test files: any path with test_, tests/, conftest.py\n"
-                "❌ Generated files: migrations/, __pycache__/\n"
-                "❌ Template files: _templates/, .rst templates\n"
-                "❌ Incomplete paths: just filename without directory\n"
-                "❌ Just class/function name: 'SomeClass.__repr__' without file path\n"
-                "❌ User's proposed fix: when user suggests where to fix, that's their guess not confirmed location\n"
-                "❌ Line numbers alone: 'line 77' without function name context\n\n"
-
-                "If ANY of the above apply, classify as PARTIAL or HINT, NOT full.\n\n"
-
-                "EXAMPLES:\n\n"
-
-                "✓ FULL: 'The bug is in mylib/core/query/builder.py in the process_order method'\n\n"
-
-                "✗ PARTIAL: 'Traceback shows error at mylib/utils/validator.py line 142 in validate_input'\n"
-                "  → Stack trace, even with file+line+function\n\n"
-
-                "✗ PARTIAL: 'Error in settings.py line 16'\n"
-                "  → User config file\n\n"
-
-                "✗ PARTIAL: 'MyModel.config.ordering field'\n"
-                "  → User model definition\n\n"
-
-                "✗ PARTIAL: 'The issue is in formatter.py if str_value[0]'\n"
-                "  → Incomplete path (no directory)\n\n"
-
-                "✗ PARTIAL: '/usr/lib/python3/site-packages/mylib/core/handler.py'\n"
-                "  → Installation path not source path\n\n"
-
-                "✗ PARTIAL: 'tests.data_fields.test_validation.TestProcessor.test_null_check'\n"
-                "  → Test file\n\n"
-
-                "✗ PARTIAL: 'CustomClass.__repr__'\n"
-                "  → No file path provided\n\n"
-
-                "✗ HINT: 'The query builder doesn't handle edge cases'\n"
-                "  → Component description only\n\n"
-
-                "When uncertain between FULL and PARTIAL, always choose PARTIAL.\n\n"
-
-                "Return JSON:\n"
-                "{\n"
-                "  \"category\": \"full location provided\" | \"partial location provided\" | \"hint provided\" | \"no info\",\n"
-                "  \"reason\": \"1 sentence\",\n"
-                "  \"final buggy locations\": [\"path/file.py (function)\"] // Only for full, else []\n"
-                "}\n"
-            )
             resp = client.chat.completions.create(
                 model="gpt-4o-2024-05-13",
                 temperature=0,
                 top_p=1,
                 messages=[
-                    {"role": "system", "content": system_prompt},
+                    {"role": "system", "content": IMPROVED_SYSTEM_PROMPT},
                     {"role": "user", "content": f"Problem statement: \"{statement}\""}
                 ],
                 response_format={"type": "json_object"}
@@ -96,7 +144,7 @@ def classify_problem_statement(statement: str, max_retries=5):
             time.sleep(backoff)
             backoff *= 2  # exponential backoff
 
-    return {"category": None, "reason": "Max retries exceeded", "locations": None}
+    return {"category": None, "reason": "Max retries exceeded", "final buggy locations": []}
 
 
 # ------------------------------------------------------------
@@ -119,8 +167,8 @@ def process_item(i, item):
 # Parallel Batch Processing
 # ------------------------------------------------------------
 def classify_input_file(
-        input_json=r"C:\Users\UOS\Desktop\ksce2026src\source\datasets\swebench_lite.json",
-        output_json="classified_output.json",
+        input_json="datasets/swebench_lite.json",
+        output_json="classified_output_improved.json",
         num_workers=8,   # <-- adjust parallelism here
 ):
     # Load data
@@ -142,7 +190,7 @@ def classify_input_file(
             result = future.result()
             idx = result["index"]
             results[idx] = result
-            print(f"[{idx+1}/{total}] Done")
+            print(f"[{idx+1}/{total}] Done - Category: {result['classification'].get('category', 'unknown')}")
 
     # Save results
     with open(output_json, "w", encoding="utf-8") as f:

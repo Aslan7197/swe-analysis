@@ -83,8 +83,8 @@ def process_item(item):
 # Parallel assessment
 # ------------------------------------------------------------
 def assess_full_locations_parallel(
-        input_json="classified_output.json",
-        output_json="assessed_output.json",
+        input_json="classified_output_improved.json",
+        output_json="assessed_output_improved.json",
         num_workers=8
 ):
     # Load data
