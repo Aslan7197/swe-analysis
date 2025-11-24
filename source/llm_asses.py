@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 # ------------------------------------------------------------
 # Initialize OpenAI Client
 # ------------------------------------------------------------
-client = OpenAI(api_key="sk-proj-T0mWstc1N-hDFn0vOARd0LfVvyla5dCvr4OkWN4BYeMm**WQk2GdJEgfrDgfL6blDBt214sHa6-pPK1DxqHiPcjMA")
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 # ------------------------------------------------------------
 # GPT Classification with Retry

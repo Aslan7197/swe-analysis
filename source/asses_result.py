@@ -1,10 +1,11 @@
 import json
 import time
+import os 
 from openai import OpenAI
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Initialize OpenAI client
-client = OpenAI(api_key="sk-proj-T0mWstc1N-hDFn0vOARd0LfVvyla5dCvr4OkWN4BYeMmVt**IfYbPSiw_MvwgPWQk2GdJEgfrDgfL6blDBt214sHa6-pPK1DxqHiPcjMA")
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 
 def assess_location_correctness(problem_statement: str, patch: str, llm_locations: list):
