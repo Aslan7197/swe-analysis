@@ -36,14 +36,18 @@ COMMON MISTAKES TO AVOID:
 
 FULL LOCATION requires ALL of these criteria:
 1. Framework/library source code location (NOT user code, tests, or installation paths)
-2. Specific location identified through ANY of these formats:
+2. **MANDATORY**: BOTH file/class identification AND function/method/line must be present:
+   - File/Class: module path, file path, or class name with context
+   - Function/Method/Line: specific function name, method name, or line number(s)
+   - If EITHER is missing → classify as PARTIAL, NOT FULL
+3. Specific location identified through ANY of these formats:
    a) Module path + specific element: "mylib.core.deletion" with line numbers or method name
    b) Directory context + filename + code element: "io/format related to parser.py" with code reference
    c) Class.method notation: "DataCompiler.process_query()" from code analysis
    d) File path + function/class: "mylib/utils/helpers.py in the validate() function"
-3. Location explicitly stated in problem description (NOT just from stack traces)
-4. The reporter analyzed the code and identified the specific location (NOT just error symptoms)
-5. **CRITICAL**: When determining the location, consider:
+4. Location explicitly stated in problem description (NOT just from stack traces)
+5. The reporter analyzed the code and identified the specific location (NOT just error symptoms)
+6. **CRITICAL**: When determining the location, consider:
    - If a helper/utility function is mentioned alongside a main function → the helper is likely the fix location
    - If both user code and framework code are mentioned → the framework code is the fix location
    - If a specific line is mentioned, verify it's the actual bug location, not just an example
@@ -77,19 +81,22 @@ DECISION RULES:
 
 1. If location is from a stack trace → PARTIAL (even if precise)
 2. If location is user code or test code → PARTIAL
-3. If location mentions module path OR file with directory → check for specific element
+3. **CRITICAL**: If EITHER file/class OR function/method/line is missing → PARTIAL
+   - Need BOTH: file identification (e.g., "mylib/core.py") AND function identification (e.g., "process()")
+   - Only file: "bug in mylib/core.py" → PARTIAL
+   - Only function: "bug in process() function" → PARTIAL
+   - Both: "bug in mylib/core.py in process()" → check other criteria
 4. **MODIFIED**: If specific element (function/class/method/line) is mentioned:
    - Check if it's describing WHERE THE BUG MANIFESTS (symptom) or WHERE TO FIX IT
    - If problem says "function X returns wrong result" → likely describing symptom → PARTIAL
-   - If problem says "the bug is in function X at line Y" or "function X has incorrect logic" → FULL
+   - If problem says "the bug is in function X at line Y" or "function X has incorrect logic" → check if file is also mentioned
    - When uncertain whether it's symptom or fix location → PARTIAL (be conservative)
-5. If only file or only function (not both) → PARTIAL
-6. If location is vague or generic → HINT or NO INFO
-7. **NEW**: If helper/utility function is explicitly mentioned as the bug location → FULL
-8. **NEW**: If only public API is mentioned but helper function is NOT mentioned → likely PARTIAL
-9. **NEW**: If both user code and framework code are discussed, framework code is the fix location
-10. **NEW**: Case sensitivity matters: IsolationForest.py ≠ iforest.py
-11. **NEW**: If problem just shows user's code with framework calls → likely PARTIAL (user code is symptom)
+5. If location is vague or generic → HINT or NO INFO
+6. **NEW**: If helper/utility function is explicitly mentioned as the bug location (with file) → FULL
+7. **NEW**: If only public API is mentioned but helper function is NOT mentioned → likely PARTIAL
+8. **NEW**: If both user code and framework code are discussed, framework code is the fix location
+9. **NEW**: Case sensitivity matters: IsolationForest.py ≠ iforest.py
+10. **NEW**: If problem just shows user's code with framework calls → likely PARTIAL (user code is symptom)
 
 EXAMPLES:
 
@@ -115,7 +122,13 @@ EXAMPLES:
   → User code
 
 ✗ PARTIAL: "The issue is in formatter.py"
-  → File only, no directory context, no specific function
+  → File only, no specific function mentioned
+
+✗ PARTIAL: "The bug is in mylib/core/handler.py"
+  → File with path, but no specific function/method/line mentioned
+
+✗ PARTIAL: "The process() function has a bug"
+  → Function mentioned, but no file/module context
 
 ✗ PARTIAL: "/usr/lib/python3.8/site-packages/mylib/core/handler.py"
   → Installation path
@@ -201,8 +214,9 @@ FINAL CLASSIFICATION CHECKLIST (use this before making final decision):
 ========================================================================
 Before classifying as FULL, verify ALL of these are TRUE:
 □ Framework/library code is mentioned (NOT user code, test code, migrations)
-□ Specific file or module path is provided
-□ Specific function/method/class is identified
+□ **MANDATORY**: Specific file or module path is provided (file/class component)
+□ **MANDATORY**: Specific function/method/line is identified (function/method/line component)
+□ **CRITICAL**: BOTH file AND function/method/line must be present (if either is missing → PARTIAL)
 □ The description identifies WHERE TO FIX, not just where symptoms appear
 □ If helper functions exist, they are mentioned (not just public API)
 □ No stack traces are the primary source of location info
@@ -211,6 +225,8 @@ Before classifying as FULL, verify ALL of these are TRUE:
 If ANY checkbox is unchecked → classify as PARTIAL or HINT, NOT FULL
 
 Common RED FLAGS that indicate PARTIAL (not FULL):
+🚩 **Only file mentioned, no function/method/line** (e.g., "bug in mylib/core.py")
+🚩 **Only function mentioned, no file/module** (e.g., "process() has a bug")
 🚩 "Function X returns wrong results" (describes symptom, not fix location)
 🚩 "My code does Y and crashes" (user code, not framework code)
 🚩 Shows user's migration/model file (user code)
