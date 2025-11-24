@@ -5,21 +5,21 @@ IMPROVED_SYSTEM_PROMPT = """Classify bug reports by location specificity. Be pre
 FULL LOCATION requires ALL of these criteria:
 1. Framework/library source code location (NOT user code, tests, or installation paths)
 2. Specific location identified through ANY of these formats:
-   a) Module path + specific element: "django.db.models.deletion" with line numbers or method name
-   b) Directory context + filename + code element: "io.fits related to fitsrec.py" with code reference
-   c) Class.method notation: "SQLCompiler.get_order_by()" from code analysis
-   d) File path + function/class: "sympy/utilities/iterables.py in the partitions() function"
+   a) Module path + specific element: "mylib.core.deletion" with line numbers or method name
+   b) Directory context + filename + code element: "io/format related to parser.py" with code reference
+   c) Class.method notation: "DataCompiler.process_query()" from code analysis
+   d) File path + function/class: "mylib/utils/helpers.py in the validate() function"
 3. Location explicitly stated in problem description (NOT just from stack traces)
 4. The reporter analyzed the code and identified the specific location (NOT just error symptoms)
 
 LOCATION FORMATS THAT QUALIFY AS FULL:
 
-✓ "django.db.models.deletion:276-281" - module path with lines
-✓ "The bug is in SQLCompiler.get_order_by()" - class.method from analysis
-✓ "I came across code in fitsrec.py" + shows exact code snippet - file + code
-✓ "sympy.utilities.iterables.partitions() function" - full module path
+✓ "mylib.module.submodule:150-155" - module path with lines
+✓ "The bug is in DataProcessor.transform_data()" - class.method from analysis
+✓ "I came across code in processor.py" + shows exact code snippet - file + code
+✓ "mylib.utils.helpers.validate() function" - full module path
 ✓ "Issue in mylib/core/handler.py in the process() method" - path + method
-✓ "The issue is in django/forms/widgets.py" with method mentioned - path + element
+✓ "The issue is in mylib/forms/fields.py" with method mentioned - path + element
 
 ABSOLUTE EXCLUSIONS (always PARTIAL or HINT, never FULL):
 
@@ -46,19 +46,19 @@ DECISION RULES:
 
 EXAMPLES:
 
-✓ FULL: "Bug in django.db.models.deletion lines 276-281"
+✓ FULL: "Bug in mylib.core.deletion lines 276-281"
   → Module path + specific lines
 
-✓ FULL: "SQLCompiler.get_order_by() has a bug in the ordering_parts regex"
+✓ FULL: "DataCompiler.process_query() has a bug in the validation regex"
   → Class.method with specific issue identified (if file can be inferred from context)
 
-✓ FULL: "Code in io.fits fitsrec.py uses output_field.replace() incorrectly"
+✓ FULL: "Code in io/format/parser.py uses field.replace() incorrectly"
   → Directory + file + specific code element
 
-✓ FULL: "The partitions() function in sympy.utilities.iterables reuses dictionaries"
+✓ FULL: "The split_items() function in mylib.utils.helpers reuses containers"
   → Function + module path
 
-✗ PARTIAL: "Traceback shows error in django/db/models/query.py line 142 in execute()"
+✗ PARTIAL: "Traceback shows error in mylib/core/query.py line 142 in execute()"
   → From stack trace
 
 ✗ PARTIAL: "My settings.py has wrong config"
@@ -101,8 +101,8 @@ Return JSON:
 }
 
 For "final buggy locations", use this format:
-- If full module path given: "django/db/models/deletion.py (delete method)"
-- If directory + file: "io/fits/fitsrec.py (code snippet at line X)"
+- If full module path given: "mylib/core/deletion.py (delete method)"
+- If directory + file: "io/format/parser.py (code snippet at line X)"
 - If Class.Method: "path/to/file.py (Class.Method)" - infer path from context if possible
 - Multiple locations allowed if clearly specified
 """
