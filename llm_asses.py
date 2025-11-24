@@ -22,7 +22,7 @@ def classify_problem_statement(statement: str, max_retries=5):
                 "Classify bug reports by location specificity. Be EXTREMELY CONSERVATIVE with 'full location provided'.\n\n"
 
                 "FULL LOCATION requires ALL 4 criteria:\n"
-                "1. Complete file path with directory (e.g., 'django/db/models/fields.py' NOT 'fields.py')\n"
+                "1. Complete file path with directory (e.g., 'mylib/db/models/fields.py' NOT 'fields.py')\n"
                 "2. Specific function/method/class name stated with the file\n"
                 "3. Framework/library code ONLY (see exclusions below)\n"
                 "4. Explicitly stated in problem description (NOT inferred from stack traces)\n\n"
@@ -43,27 +43,27 @@ def classify_problem_statement(statement: str, max_retries=5):
 
                 "EXAMPLES:\n\n"
 
-                "✓ FULL: 'The bug is in django/db/models/sql/compiler.py in the get_order_by method'\n\n"
+                "✓ FULL: 'The bug is in mylib/core/query/builder.py in the process_order method'\n\n"
 
-                "✗ PARTIAL: 'Traceback shows error at django/db/models/fields.py line 142 in validate'\n"
+                "✗ PARTIAL: 'Traceback shows error at mylib/utils/validator.py line 142 in validate_input'\n"
                 "  → Stack trace, even with file+line+function\n\n"
 
                 "✗ PARTIAL: 'Error in settings.py line 16'\n"
                 "  → User config file\n\n"
 
-                "✗ PARTIAL: 'Parent.Meta.ordering field'\n"
+                "✗ PARTIAL: 'MyModel.config.ordering field'\n"
                 "  → User model definition\n\n"
 
-                "✗ PARTIAL: 'The issue is in numberformat.py if str_number[0]'\n"
+                "✗ PARTIAL: 'The issue is in formatter.py if str_value[0]'\n"
                 "  → Incomplete path (no directory)\n\n"
 
-                "✗ PARTIAL: '/usr/lib/python3/site-packages/django/core/handler.py'\n"
+                "✗ PARTIAL: '/usr/lib/python3/site-packages/mylib/core/handler.py'\n"
                 "  → Installation path not source path\n\n"
 
-                "✗ PARTIAL: 'tests.model_fields.test_jsonfield.TestQuerying.test_isnull_key'\n"
+                "✗ PARTIAL: 'tests.data_fields.test_validation.TestProcessor.test_null_check'\n"
                 "  → Test file\n\n"
 
-                "✗ PARTIAL: 'SomeClass.__repr__'\n"
+                "✗ PARTIAL: 'CustomClass.__repr__'\n"
                 "  → No file path provided\n\n"
 
                 "✗ HINT: 'The query builder doesn't handle edge cases'\n"
