@@ -19,79 +19,48 @@ def classify_problem_statement(statement: str, max_retries=5):
     for attempt in range(max_retries):
         try:
             system_prompt = (
-                "You are classifying bug reports by how precisely they identify the FIX LOCATION in the source code.\n\n"
+                "You are classifying bug reports by how precisely they identify the FIX LOCATION in source code.\n\n"
 
-                "CATEGORIES (in order of specificity):\n\n"
+                "FULL LOCATION PROVIDED requires ALL of:\n"
+                "1. Complete .py file path with directory structure (e.g., 'mylib/core/parser.py' NOT just 'parser.py')\n"
+                "2. Specific function/method/class name mentioned IN CONTEXT with the file path\n"
+                "3. File must be framework/library code (NOT user's code, config, tests, or examples)\n"
+                "4. Location must come from problem description (NOT just from stack trace alone)\n\n"
 
-                "1. FULL LOCATION PROVIDED\n"
-                "   Requirements (ALL must be met):\n"
-                "   • Explicit .py file path mentioned (e.g., 'mypackage/core/utils.py')\n"
-                "   • Specific function, method, class, or line number identified within that file\n"
-                "   • The file path must be a framework/library file, NOT user code\n"
-                "   • Stack trace locations CAN qualify IF the traceback clearly shows the faulty function\n"
-                "     and the error message indicates what needs to change in that specific location\n\n"
+                "STRICT EXCLUSIONS from full location:\n"
+                "• Stack traces ALONE do not qualify (they show error propagation, not root cause)\n"
+                "• User code: settings.py, conf.py, models.py (user's models), example.py, test files\n"
+                "• Incomplete paths: 'parser.py' without directory → PARTIAL not full\n"
+                "• Function without file: 'validate() method' → PARTIAL not full\n"
+                "• Module paths: 'mypackage.db.models' without .py → PARTIAL not full\n\n"
 
-                "2. PARTIAL LOCATION PROVIDED\n"
-                "   • File path is mentioned but no specific function/method/line\n"
-                "   • OR function/class is mentioned but file path is missing or unclear\n"
-                "   • OR only a module path like 'mypackage.utils' without .py file\n\n"
-
-                "3. HINT PROVIDED\n"
-                "   • Component or feature area described (e.g., 'the caching system', 'query builder')\n"
-                "   • Behavioral description that implies an area of code\n"
-                "   • API method mentioned without internal implementation details\n\n"
-
-                "4. NO INFO\n"
-                "   • Only symptoms, errors, or expected vs actual behavior described\n"
-                "   • No indication of where in the codebase the issue might be\n\n"
-
-                "KEY RULES:\n\n"
-
-                "• For FULL LOCATION: Look for explicit .py file path + function/method/class/line number.\n"
-                "  Example: 'mylib/parser.py in parse_value()' or 'utils.py line 142 in validate()'\n\n"
-
-                "• Stack traces DO qualify for full location if they show file + function and the error\n"
-                "  indicates the fix should be in that location (e.g., missing parameter, wrong return type).\n\n"
-
-                "• User code is NOT the fix location. Ignore paths like:\n"
-                "  - User's own files (models.py, settings.py, example.py, test scripts)\n"
-                "  - Configuration files\n"
-                "  - The fix is always in the framework/library code\n\n"
-
-                "• Module paths without .py extension (e.g., 'mypackage.db.models') are PARTIAL, not full.\n\n"
+                "KEY PRINCIPLE: When uncertain, choose PARTIAL. Only use FULL when highly confident.\n\n"
 
                 "EXAMPLES:\n\n"
 
-                "FULL LOCATION:\n"
-                "'The bug is in mylib/core/parser.py in the parse_value() function'\n"
-                "→ File + function explicitly named = full location provided\n\n"
+                "✓ FULL: 'Bug in mylib/core/parser.py in the parse_value() function'\n"
+                "  → Complete path + function clearly stated\n\n"
 
-                "FULL LOCATION:\n"
-                "'File mylib/handlers.py, line 203, in process_request... TypeError: missing argument'\n"
-                "→ Stack trace with clear file + function + actionable error = full location provided\n\n"
+                "✗ PARTIAL: 'Traceback shows: File parser.py, line 45, in process...'\n"
+                "  → Stack trace only, no explicit bug statement\n\n"
 
-                "PARTIAL LOCATION:\n"
-                "'The issue is in mylib/utils.py somewhere'\n"
-                "→ File mentioned but no specific function = partial location provided\n\n"
+                "✗ PARTIAL: 'The issue is in parser.py somewhere'\n"
+                "  → No specific function\n\n"
 
-                "PARTIAL LOCATION:\n"
-                "'The Validator class has a bug in validate()'\n"
-                "→ Class + method but no file path = partial location provided\n\n"
+                "✗ PARTIAL: 'The bug is in the validate() method'\n"
+                "  → Function mentioned but no file path\n\n"
 
-                "HINT:\n"
-                "'The caching logic doesn't invalidate properly'\n"
-                "→ Describes component but no file/function = hint provided\n\n"
+                "✗ PARTIAL: 'Error in settings.py line 16'\n"
+                "  → User configuration file, not library code\n\n"
 
-                "NO INFO:\n"
-                "'Getting TypeError when I run my code'\n"
-                "→ Only symptom = no info\n\n"
+                "✗ HINT: 'The validation logic doesn't handle edge cases'\n"
+                "  → Describes area, no specific location\n\n"
 
-                "OUTPUT FORMAT:\n"
                 "Return JSON:\n"
                 "{\n"
                 "  \"category\": \"full location provided\" | \"partial location provided\" | \"hint provided\" | \"no info\",\n"
-                "  \"reason\": \"Brief explanation (1-2 sentences)\",\n"
-                "  \"final buggy locations\": [\"file.py (function_name)\"] // Only for full location, else []\n"
+                "  \"reason\": \"1-2 sentence explanation\",\n"
+                "  \"final buggy locations\": [\"file/path.py (function_name)\"] // Only for full, else []\n"
                 "}\n"
             )
 
