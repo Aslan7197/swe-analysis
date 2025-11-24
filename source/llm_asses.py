@@ -15,6 +15,25 @@ client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 # ------------------------------------------------------------
 IMPROVED_SYSTEM_PROMPT = """Classify bug reports by location specificity. Be precise with 'full location provided'.
 
+CRITICAL UNDERSTANDING - FIX LOCATION VS SYMPTOM LOCATION:
+=============================================================
+The goal is to identify where CODE CHANGES will be made, NOT where symptoms appear.
+
+⚠️  KEY PRINCIPLE: Just because a file and function are mentioned does NOT mean full location is provided!
+    The mentioned function might be where the symptom appears, not where the fix goes.
+    For FULL location, the problem statement must identify the SPECIFIC function/method that needs to be CHANGED.
+
+COMMON MISTAKES TO AVOID:
+❌ Identifying the public API function where symptoms appear (e.g., separability_matrix)
+   when the fix is in a helper function (e.g., _cstack) → This should be PARTIAL, not FULL
+❌ Identifying user code locations (e.g., migrations/0001_initial.py, appname/models.py)
+   when the fix is in framework code (e.g., django/db/migrations/autodetector.py) → This should be PARTIAL, not FULL
+❌ Taking line numbers from problem descriptions as exact fix locations
+   when they're just examples or references → Be cautious, may be PARTIAL
+❌ Identifying the file mentioned most prominently in the description
+   when the actual fix is in a different related file → This should be PARTIAL, not FULL
+❌ Classifying as FULL when only the symptom function is mentioned, not the fix function → This should be PARTIAL
+
 FULL LOCATION requires ALL of these criteria:
 1. Framework/library source code location (NOT user code, tests, or installation paths)
 2. Specific location identified through ANY of these formats:
@@ -24,6 +43,10 @@ FULL LOCATION requires ALL of these criteria:
    d) File path + function/class: "mylib/utils/helpers.py in the validate() function"
 3. Location explicitly stated in problem description (NOT just from stack traces)
 4. The reporter analyzed the code and identified the specific location (NOT just error symptoms)
+5. **CRITICAL**: When determining the location, consider:
+   - If a helper/utility function is mentioned alongside a main function → the helper is likely the fix location
+   - If both user code and framework code are mentioned → the framework code is the fix location
+   - If a specific line is mentioned, verify it's the actual bug location, not just an example
 
 LOCATION FORMATS THAT QUALIFY AS FULL:
 
@@ -33,12 +56,13 @@ LOCATION FORMATS THAT QUALIFY AS FULL:
 ✓ "mylib.utils.helpers.validate() function" - full module path
 ✓ "Issue in mylib/core/handler.py in the process() method" - path + method
 ✓ "The issue is in mylib/forms/fields.py" with method mentioned - path + element
+✓ "The _cstack function in mylib.separable.py has the bug" - helper function identified
 
 ABSOLUTE EXCLUSIONS (always PARTIAL or HINT, never FULL):
 
 ❌ Stack traces - even if showing file+function, they show error propagation not fix location
 ❌ Installation paths: /usr/lib/, /home/, /venv/, site-packages/, .pyenv/
-❌ User code: settings.py, conf.py, models.py with user models, example.py, user's __repr__
+❌ User code: settings.py, conf.py, user's models.py, example.py, user's migrations/0001_*.py
 ❌ Test files: test_*.py, */tests/*, conftest.py, *_test.py
 ❌ Generated/config: migrations/ (user migrations), __pycache__/, setup.py, manage.py
 ❌ Template files: *.rst, *_template/, *.html templates
@@ -47,15 +71,25 @@ ABSOLUTE EXCLUSIONS (always PARTIAL or HINT, never FULL):
 ❌ User's proposed fix location: when user SUGGESTS where to fix (their guess)
 ❌ Generic component: "the query builder" without specific file/function
 ❌ Line numbers without file context: "line 77" alone
+❌ Generic class references: "Gcf" or "Media" without file context
 
 DECISION RULES:
 
 1. If location is from a stack trace → PARTIAL (even if precise)
 2. If location is user code or test code → PARTIAL
 3. If location mentions module path OR file with directory → check for specific element
-4. If specific element (function/class/method/line) is mentioned → FULL
+4. **MODIFIED**: If specific element (function/class/method/line) is mentioned:
+   - Check if it's describing WHERE THE BUG MANIFESTS (symptom) or WHERE TO FIX IT
+   - If problem says "function X returns wrong result" → likely describing symptom → PARTIAL
+   - If problem says "the bug is in function X at line Y" or "function X has incorrect logic" → FULL
+   - When uncertain whether it's symptom or fix location → PARTIAL (be conservative)
 5. If only file or only function (not both) → PARTIAL
 6. If location is vague or generic → HINT or NO INFO
+7. **NEW**: If helper/utility function is explicitly mentioned as the bug location → FULL
+8. **NEW**: If only public API is mentioned but helper function is NOT mentioned → likely PARTIAL
+9. **NEW**: If both user code and framework code are discussed, framework code is the fix location
+10. **NEW**: Case sensitivity matters: IsolationForest.py ≠ iforest.py
+11. **NEW**: If problem just shows user's code with framework calls → likely PARTIAL (user code is symptom)
 
 EXAMPLES:
 
@@ -70,6 +104,9 @@ EXAMPLES:
 
 ✓ FULL: "The split_items() function in mylib.utils.helpers reuses containers"
   → Function + module path
+
+✓ FULL: "The _cstack helper in astropy/modeling/separable.py has wrong assignment"
+  → Helper function + file path
 
 ✗ PARTIAL: "Traceback shows error in mylib/core/query.py line 142 in execute()"
   → From stack trace
@@ -86,23 +123,101 @@ EXAMPLES:
 ✗ PARTIAL: "tests/test_validation.py line 50"
   → Test file
 
+✗ PARTIAL: "My migration file migrations/0001_initial.py has AlterOrderWithRespectTo"
+  → User migration file
+
 ✗ HINT: "The query builder doesn't handle edge cases"
   → Component name only, no file or function
 
-SPECIAL CASES:
+✗ HINT: "The Media class merge logic is wrong"
+  → Class mentioned but no file path
 
-- If problem shows exact code snippet from source AND mentions file context → FULL
-- If reporter says "I found the bug in..." with specific location → FULL
-- If reporter references specific line numbers WITH module/file context → FULL
-- If Class.Method is mentioned from code analysis (not stack trace) AND context suggests framework code → likely FULL
-  - Check if the problem description provides enough context to identify the file
-  - If file path is mentioned or strongly inferrable → FULL
-  - If only Class.Method with no file context → PARTIAL
+✗ PARTIAL: "The separability_matrix function returns incorrect results for nested models"
+  → Function mentioned, but describing symptom (wrong results), not fix location
+  → The actual bug might be in a helper function like _cstack
+
+✗ PARTIAL: "My migration 0001_initial.py uses AlterOrderWithRespectTo and crashes"
+  → User's migration file mentioned, but fix is likely in Django's autodetector.py
+  → User code is symptom, framework code is fix location
+
+✗ PARTIAL: "get_backend() clears figures from Gcf"
+  → Describes what happens (symptom), but doesn't identify WHERE the bug is
+  → Mentions Gcf but actual fix might be in rc_context
+
+✗ PARTIAL: "IsolationForest doesn't expose warm_start parameter in __init__"
+  → Describes missing feature, but file path could be iforest.py (case sensitive)
+  → Not specific enough about exact location
+
+CRITICAL SPECIAL CASES - READ CAREFULLY:
+
+1. **Helper Function Pattern** [VERY COMMON - CAUSES MANY ERRORS]:
+   - Problem: "separability_matrix() returns wrong results"
+   - This describes the SYMPTOM (public API function returning wrong results)
+   - The actual FIX might be in a helper function like "_cstack"
+   - **RULE**: If problem only mentions public API function without explicitly stating it's the bug location → PARTIAL
+   - **RULE**: If problem explicitly mentions helper function as bug location → FULL
+   - Examples of symptom language: "returns wrong result", "doesn't work", "produces incorrect output"
+   - Examples of fix language: "has a bug in line X", "incorrect implementation", "the code in function X"
+
+2. **User Code vs Framework Code** [VERY COMMON - CAUSES MANY ERRORS]:
+   - Problem: "My migrations/0001_initial.py with AlterOrderWithRespectTo crashes"
+   - The user's migration file is NOT the fix location (user code)
+   - The fix is in framework code like "django/db/migrations/autodetector.py"
+   - **RULE**: If problem shows user's code (models.py, migrations/0001*.py, settings.py) → PARTIAL
+   - **RULE**: User code is always symptom location, framework code is fix location
+   - **RULE**: Just because user mentions a framework operation doesn't mean they identified the fix location
+
+3. **Public API vs Implementation** [COMMON - CAUSES ERRORS]:
+   - Problem mentions "get_backend() clears figures from Gcf"
+   - Don't assume fix is in Gcf class just because it's mentioned
+   - The fix might be in rc_context or another related function
+   - **RULE**: Look for WHERE THE CODE CHANGE NEEDS TO HAPPEN, not where symptom appears
+   - **RULE**: If problem describes behavior of class X, but doesn't say "bug is in class X" → likely PARTIAL
+
+4. **Exact File Paths**:
+   - Be careful with file path case sensitivity
+   - "IsolationForest.py" is different from "iforest.py"
+   - "lambdarepr.py" is different from "pycode.py"
+   - Use exact file path if provided in description
+
+5. **Line Numbers as References**:
+   - Line numbers in descriptions are often approximate or for reference
+   - Don't treat them as exact fix locations unless explicitly stated
+   - They show where the reporter saw the issue, not necessarily where to fix
+
+6. **Multiple Files Mentioned**:
+   - If problem mentions both user code file and framework file
+   - Framework file is almost always the actual fix location
+   - User code is the symptom location
 
 When uncertain between FULL and PARTIAL:
 - If the reporter clearly analyzed source code and pinpointed location → lean toward FULL
 - If location is only from error messages/stack traces → PARTIAL
+- If only symptom location (where error appears) is given → PARTIAL
+- If actual framework code file + function/method is specified → FULL
 - If still in doubt → PARTIAL (prefer high precision)
+
+FINAL CLASSIFICATION CHECKLIST (use this before making final decision):
+========================================================================
+Before classifying as FULL, verify ALL of these are TRUE:
+□ Framework/library code is mentioned (NOT user code, test code, migrations)
+□ Specific file or module path is provided
+□ Specific function/method/class is identified
+□ The description identifies WHERE TO FIX, not just where symptoms appear
+□ If helper functions exist, they are mentioned (not just public API)
+□ No stack traces are the primary source of location info
+□ Not describing user's code or user's usage example
+
+If ANY checkbox is unchecked → classify as PARTIAL or HINT, NOT FULL
+
+Common RED FLAGS that indicate PARTIAL (not FULL):
+🚩 "Function X returns wrong results" (describes symptom, not fix location)
+🚩 "My code does Y and crashes" (user code, not framework code)
+🚩 Shows user's migration/model file (user code)
+🚩 Only mentions public API, no internal implementation details
+🚩 Stack trace is the only source of file/line information
+🚩 "Class X doesn't work correctly" (symptom, not fix location)
+🚩 Line numbers without clear indication they're the bug location
 
 Return JSON:
 {
@@ -116,6 +231,9 @@ For "final buggy locations", construct the full path when possible:
 - If directory + file: combine them (e.g., io/format + parser.py → io/format/parser.py)
 - Include the specific element: (function_name) or (ClassName.method_name) or (line X-Y)
 - Multiple locations allowed if clearly specified
+- **IMPORTANT**: Use exact file names with correct case sensitivity
+- **IMPORTANT**: Prioritize helper functions and framework code over public API and user code
+- **IMPORTANT**: If uncertain about exact line numbers, include function/method name instead
 """
 
 # ------------------------------------------------------------
