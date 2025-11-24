@@ -4,7 +4,7 @@ from openai import OpenAI
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Initialize OpenAI client
-client = OpenAI(api_key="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")
+client = OpenAI(api_key="sk-proj-7FNRT3_C6byWiLfksUzbeU1GL8ftlLEovZUwTUvMA")
 
 
 def assess_location_correctness(problem_statement: str, patch: str, llm_locations: list):
@@ -156,3 +156,4 @@ def assess_full_locations_parallel(
 # ------------------------------------------------------------
 if __name__ == "__main__":
     assess_full_locations_parallel(num_workers=8)
+
