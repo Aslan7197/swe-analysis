@@ -24,10 +24,10 @@ The goal is to identify where CODE CHANGES will be made, NOT where symptoms appe
     For FULL location, the problem statement must identify the SPECIFIC function/method that needs to be CHANGED.
 
 COMMON MISTAKES TO AVOID:
-❌ Identifying the public API function where symptoms appear (e.g., separability_matrix)
-   when the fix is in a helper function (e.g., _cstack) → This should be PARTIAL, not FULL
-❌ Identifying user code locations (e.g., migrations/0001_initial.py, appname/models.py)
-   when the fix is in framework code (e.g., django/db/migrations/autodetector.py) → This should be PARTIAL, not FULL
+❌ Identifying the public API function where symptoms appear (e.g., compute_result)
+   when the fix is in a helper function (e.g., _internal_helper) → This should be PARTIAL, not FULL
+❌ Identifying user code locations (e.g., user's migrations, user's models.py)
+   when the fix is in framework code (e.g., framework/core/processor.py) → This should be PARTIAL, not FULL
 ❌ Taking line numbers from problem descriptions as exact fix locations
    when they're just examples or references → Be cautious, may be PARTIAL
 ❌ Identifying the file mentioned most prominently in the description
@@ -56,7 +56,7 @@ LOCATION FORMATS THAT QUALIFY AS FULL:
 ✓ "mylib.utils.helpers.validate() function" - full module path
 ✓ "Issue in mylib/core/handler.py in the process() method" - path + method
 ✓ "The issue is in mylib/forms/fields.py" with method mentioned - path + element
-✓ "The _cstack function in mylib.separable.py has the bug" - helper function identified
+✓ "The _helper_compute function in mylib.processing.py has the bug" - helper function identified
 
 ABSOLUTE EXCLUSIONS (always PARTIAL or HINT, never FULL):
 
@@ -123,61 +123,61 @@ EXAMPLES:
 ✗ PARTIAL: "tests/test_validation.py line 50"
   → Test file
 
-✗ PARTIAL: "My migration file migrations/0001_initial.py has AlterOrderWithRespectTo"
+✗ PARTIAL: "My migration file migrations/0001_initial.py has CreateModel operation"
   → User migration file
 
 ✗ HINT: "The query builder doesn't handle edge cases"
   → Component name only, no file or function
 
-✗ HINT: "The Media class merge logic is wrong"
+✗ HINT: "The Formatter class merge logic is wrong"
   → Class mentioned but no file path
 
-✗ PARTIAL: "The separability_matrix function returns incorrect results for nested models"
+✗ PARTIAL: "The compute_matrix function returns incorrect results for nested inputs"
   → Function mentioned, but describing symptom (wrong results), not fix location
-  → The actual bug might be in a helper function like _cstack
+  → The actual bug might be in a helper function like _internal_compute
 
-✗ PARTIAL: "My migration 0001_initial.py uses AlterOrderWithRespectTo and crashes"
-  → User's migration file mentioned, but fix is likely in Django's autodetector.py
+✗ PARTIAL: "My migration 0001_initial.py uses CreateModel and crashes"
+  → User's migration file mentioned, but fix is likely in framework's migration processor
   → User code is symptom, framework code is fix location
 
-✗ PARTIAL: "get_backend() clears figures from Gcf"
+✗ PARTIAL: "get_instance() clears data from Cache"
   → Describes what happens (symptom), but doesn't identify WHERE the bug is
-  → Mentions Gcf but actual fix might be in rc_context
+  → Mentions Cache but actual fix might be in context manager
 
-✗ PARTIAL: "IsolationForest doesn't expose warm_start parameter in __init__"
-  → Describes missing feature, but file path could be iforest.py (case sensitive)
+✗ PARTIAL: "MyClass doesn't expose config parameter in __init__"
+  → Describes missing feature, but not specific enough about exact file location
   → Not specific enough about exact location
 
 CRITICAL SPECIAL CASES - READ CAREFULLY:
 
 1. **Helper Function Pattern** [VERY COMMON - CAUSES MANY ERRORS]:
-   - Problem: "separability_matrix() returns wrong results"
+   - Problem: "compute_result() returns wrong results"
    - This describes the SYMPTOM (public API function returning wrong results)
-   - The actual FIX might be in a helper function like "_cstack"
+   - The actual FIX might be in a helper function like "_internal_compute"
    - **RULE**: If problem only mentions public API function without explicitly stating it's the bug location → PARTIAL
    - **RULE**: If problem explicitly mentions helper function as bug location → FULL
    - Examples of symptom language: "returns wrong result", "doesn't work", "produces incorrect output"
    - Examples of fix language: "has a bug in line X", "incorrect implementation", "the code in function X"
 
 2. **User Code vs Framework Code** [VERY COMMON - CAUSES MANY ERRORS]:
-   - Problem: "My migrations/0001_initial.py with AlterOrderWithRespectTo crashes"
+   - Problem: "My migrations/0001_initial.py with CreateModel operation crashes"
    - The user's migration file is NOT the fix location (user code)
-   - The fix is in framework code like "django/db/migrations/autodetector.py"
+   - The fix is in framework code like "framework/db/migrations/processor.py"
    - **RULE**: If problem shows user's code (models.py, migrations/0001*.py, settings.py) → PARTIAL
    - **RULE**: User code is always symptom location, framework code is fix location
    - **RULE**: Just because user mentions a framework operation doesn't mean they identified the fix location
 
 3. **Public API vs Implementation** [COMMON - CAUSES ERRORS]:
-   - Problem mentions "get_backend() clears figures from Gcf"
-   - Don't assume fix is in Gcf class just because it's mentioned
-   - The fix might be in rc_context or another related function
+   - Problem mentions "get_instance() clears data from Cache"
+   - Don't assume fix is in Cache class just because it's mentioned
+   - The fix might be in context_manager or another related function
    - **RULE**: Look for WHERE THE CODE CHANGE NEEDS TO HAPPEN, not where symptom appears
    - **RULE**: If problem describes behavior of class X, but doesn't say "bug is in class X" → likely PARTIAL
 
 4. **Exact File Paths**:
    - Be careful with file path case sensitivity
-   - "IsolationForest.py" is different from "iforest.py"
-   - "lambdarepr.py" is different from "pycode.py"
+   - "MyClass.py" is different from "myclass.py"
+   - "processor_main.py" is different from "processor_alt.py"
    - Use exact file path if provided in description
 
 5. **Line Numbers as References**:
