@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 # ------------------------------------------------------------
 # Initialize OpenAI Client
 # ------------------------------------------------------------
-client = OpenAI(api_key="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")
+client = OpenAI(api_key="sk-proj-7FNRT3nMFR0SV2XkTuQ6Y3ptwWiLfksUzbeU1GL8ftlLEovZUwTUvMA")
 
 # ------------------------------------------------------------
 # GPT Classification with Retry
@@ -140,4 +140,5 @@ def classify_input_file(
 # ------------------------------------------------------------
 if __name__ == "__main__":
     classify_input_file()
+
 
