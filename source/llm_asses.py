@@ -78,10 +78,10 @@ def classify_problem_statement(statement: str, max_retries=5):
                 "  \"final buggy locations\": [\"path/file.py (function)\"] // Only for full, else []\n"
                 "}\n"
             )
-
-
             resp = client.chat.completions.create(
-                model="gpt-4o",
+                model="gpt-4o-2024-05-13",
+                temperature=0,
+                top_p=1,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": f"Problem statement: \"{statement}\""}
